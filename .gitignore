@@ -1,0 +1,23 @@
+# Secrets and local configuration
+*.key
+*.pem
+.env
+.env.*
+config.local.*
+knocker.config.json
+*.local.json
+
+# Editor and operating-system files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Build and test output
+bin/
+obj/
+dist/
+build/
+coverage/
+*.log
