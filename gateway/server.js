@@ -63,9 +63,11 @@ class Gateway {
       const u = new URL('/health', this.cfg.bridge.baseUrl);
       const r = await fetch(u); return JSON.parse(await r.text());
     }
-    const u = new URL('/mcp', this.cfg.bridge.baseUrl);
-    const body = {jsonrpc:'2.0', id:req.id || id(), method:req.method || 'tools/call', params:req.params || {name:decision.tool, arguments:req.arguments||{}}};
-    const r = await fetch(u, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+    const u = new URL(this.cfg.bridge.rpcPath || '/rpc', this.cfg.bridge.baseUrl);
+    const body = {jsonrpc:'2.0', id:req.id || id(), method:decision.tool === 'tools/list' ? 'tools/list' : (req.method || 'tools/call'), params:req.params || {name:decision.tool, arguments:req.arguments||{}}};
+    const headers = {'content-type':'application/json'};
+    if (this.cfg.bridge.keyFile) headers['X-Bridge-Key'] = fs.readFileSync(path.resolve(this.root, this.cfg.bridge.keyFile), 'utf8').trim();
+    const r = await fetch(u, {method:'POST', headers, body:JSON.stringify(body)});
     const text = await r.text(); let out; try { out=JSON.parse(text); } catch { out={status:r.status, body:text}; }
     if (!r.ok) throw new Error(`bridge_http_${r.status}: ${text}`); return out;
   }

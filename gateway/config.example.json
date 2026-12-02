@@ -1,6 +1,6 @@
 {
   "auth": {"tokenEnv": "MUSE_GATEWAY_TOKEN"},
-  "bridge": {"baseUrl": "http://127.0.0.1:8100", "allowedHosts": ["127.0.0.1"]},
+  "bridge": {"baseUrl": "http://127.0.0.1:8100", "rpcPath": "/rpc", "keyFile": "gateway/.secrets/bridge.key", "allowedHosts": ["127.0.0.1"]},
   "policy": {
     "default": "deny",
     "rules": [

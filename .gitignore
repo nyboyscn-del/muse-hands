@@ -28,3 +28,7 @@ gateway/.selftest/
 gateway/audit/
 gateway/*.jsonl
 gateway/*.local.json
+
+# P3 isolated installer acceptance state
+.p3-accept/
+installer/runtime/
