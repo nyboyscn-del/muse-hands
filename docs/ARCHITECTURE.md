@@ -22,7 +22,7 @@ docs/ --------------> 设计、验证与运维记录
 
 ## P1-P4 状态与桥来源
 
-P1 最终结论是现行 starpia-forge 分支版 FlaUI.Mcp.exe 留任生产内核，换芯 DEFERRED；现行生产实例使用 8100，但客户端不应直连该端口。P2 已实现 gateway HTTP JSON-RPC 与 stdio 入口、认证、目标白名单、分级策略、串行桥代理和 JSONL 审计。P3 installer 已覆盖隔离安装、自检、诊断保留和受限卸载。P4 的 `clients/` 只提供经 gateway 的接入示例，不改变桥内核、19 项签名或 gateway 策略语义。
+P1 最终结论是现行 starpia-forge 分支版 FlaUI.Mcp.exe 留任生产内核，换芯 DEFERRED；现行生产实例使用 8100，但客户端不应直连该端口。P2 已实现 gateway HTTP JSON-RPC 与 stdio 入口、认证、目标白名单、分级策略、串行桥代理和 JSONL 审计。P3 installer 已覆盖隔离安装、自检、诊断保留和受限卸载。P4 的 `clients/` 只提供经 gateway 的接入示例，不改变桥内核、19 项签名或 gateway 策略语义。R2 已完成 Muse/CodeArts 配置模式校验；Codex 实际 CLI 加载及 Muse/CodeArts 原生 UI 导入仍分别按本机环境如实标记未验。
 
 桌面桥的上游兼容证据和 P1 不可换芯边界见 [UPSTREAM_COMPAT_CHECKLIST.md](UPSTREAM_COMPAT_CHECKLIST.md)。
 

@@ -7,5 +7,5 @@
       }
     }
   },
-  "_note": "Client version and exact import schema were not exposed on this host; verify the UI accepts mcpServers/url/headers before saving. Never replace the placeholder with a real token in this file."
+  "_note": "R2 mode check PASS: valid JSON with mcpServers/url/headers, gateway /mcp endpoint, and environment-token placeholder. Native Muse UI import remains UNVERIFIED because the client UI/version was not exposed on this host. Never replace the placeholder with a real token in this file."
 }

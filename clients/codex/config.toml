@@ -1,8 +1,8 @@
 # Client: Codex
-# Version prerequisite: local Codex configuration was observed; exact CLI version was NOT_EXPOSED.
+# Version prerequisite: the local Codex CLI was not installed/exposed in R2; actual config loading is UNVERIFIED (CODEX_COMMAND_NOT_FOUND).
+# R2 format check: TOML fields are structurally consistent with the gateway-only MCP shape; this is not a client-load PASS.
 # Replace only the gateway port placeholder. Keep the token in the environment.
 
 [mcp_servers.muse_hands]
 url = "http://127.0.0.1:<GATEWAY_PORT>/mcp"
 bearer_token_env_var = "MUSE_GATEWAY_TOKEN"
-

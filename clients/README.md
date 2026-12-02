@@ -14,11 +14,11 @@
 
 | 客户端 | 示例 | 版本前提 | 配置形态 |
 |---|---|---|---|
-| Muse | [muse/config.example.json](muse/config.example.json) | 未验：本机未发现可执行文件或版本信息 | 常见 `mcpServers` JSON；导入前请按客户端 UI 字段核对 |
-| Codex | [codex/config.toml](codex/config.toml) | 本机 Codex 配置可见；CLI 版本未暴露 | Codex TOML `mcp_servers` |
-| CodeArts（码道） | [codearts/config.example.json](codearts/config.example.json) | 未验：本机只有 CodeArts 用户数据，未暴露版本/导入 schema | 常见 `mcpServers` JSON；导入前请按客户端 UI 字段核对 |
+| Muse | [muse/config.example.json](muse/config.example.json) | 模式校验通过；原生 UI 导入未验（客户端 UI/版本未暴露） | `mcpServers` JSON；原生导入仍需客户端侧确认 |
+| Codex | [codex/config.toml](codex/config.toml) | 实载未验：本机 `codex` CLI 不存在（`CODEX_COMMAND_NOT_FOUND`）；TOML 结构校验通过 | Codex TOML `mcp_servers` |
+| CodeArts（码道） | [codearts/config.example.json](codearts/config.example.json) | 模式校验通过；原生 UI 导入未验（客户端 UI/版本未暴露） | `mcpServers` JSON；原生导入仍需客户端侧确认 |
 
-对 Muse、CodeArts 的客户端 UI/schema 没有本机可验证证据，因此示例明确标为“未验”，不把格式自称为已验收。三端的隔离连通性验证只调用 gateway 的 health/tools-list 级接口，不执行窗口点击、输入或店铺后台动作。
+R2 已对 Muse 与 CodeArts 示例完成 JSON 必填字段、gateway `/mcp` 接入点和认证占位符的模式校验；其原生 UI/schema 导入仍未验，因为本机未暴露对应客户端 UI/版本。Codex 的实际 CLI 加载未验，因为本机没有 `codex` 命令。三端经隔离 gateway 的回归只调用 health/tools-list 级接口，不执行窗口点击、输入或店铺后台动作。
 
 ## 故障排查
 
