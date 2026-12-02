@@ -8,7 +8,9 @@ The installer provisions an isolated bridge and gateway. It requires Windows Pow
 .\installer\uninstall.ps1 -InstallRoot "$PWD\.p3-accept\install"
 ```
 
-The self-check prints one PASS/FAIL evidence line per gate and exits non-zero on any failure. It checks bridge health, the 19-tool surface, direct bridge authentication, gateway policy, proxying, audit creation, and the isolated TestApp nonce checks. The production bridge at port 8100 is never addressed by these commands.
+The self-check prints one PASS/FAIL evidence line per gate and exits non-zero on any failure. It checks bridge health, the 19-tool surface, direct bridge authentication, gateway policy, proxying through the gateway's `/mcp` endpoint, audit creation, and the isolated TestApp nonce checks. The production bridge at port 8100 is never addressed by these commands.
+
+The gateway proxy test uses `/mcp`; `/rpc` is the frozen bridge endpoint only. For the isolated TestApp, each run creates fresh instance and value nonces, enumerates the window, takes a fresh `windows_snapshot`, matches the instance nonce exactly in the snapshot's text/Name line, extracts the current `P1R5Input` control ref from that snapshot, and then verifies the value nonce with `windows_get_text` using that ref. Element refs are not stable across snapshots and must not be hard-coded.
 
 The installer starts the host with the absolute Node executable path and polls `/health` for up to 20 seconds. Readiness requires `ok=true`, `ready=true`, and `version=2.1`; process presence alone is not sufficient. Host and gateway stdout/stderr plus `bridge-host.log` remain in the isolated root for diagnosis.
 
