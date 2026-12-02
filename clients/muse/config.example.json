@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "muse-hands": {
+      "url": "http://127.0.0.1:<GATEWAY_PORT>/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MUSE_GATEWAY_TOKEN}"
+      }
+    }
+  },
+  "_note": "Client version and exact import schema were not exposed on this host; verify the UI accepts mcpServers/url/headers before saving. Never replace the placeholder with a real token in this file."
+}

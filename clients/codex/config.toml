@@ -1,0 +1,8 @@
+# Client: Codex
+# Version prerequisite: local Codex configuration was observed; exact CLI version was NOT_EXPOSED.
+# Replace only the gateway port placeholder. Keep the token in the environment.
+
+[mcp_servers.muse_hands]
+url = "http://127.0.0.1:<GATEWAY_PORT>/mcp"
+bearer_token_env_var = "MUSE_GATEWAY_TOKEN"
+
