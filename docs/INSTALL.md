@@ -10,4 +10,8 @@ The installer provisions an isolated bridge and gateway. It requires Windows Pow
 
 The self-check prints one PASS/FAIL evidence line per gate and exits non-zero on any failure. It checks bridge health, the 19-tool surface, direct bridge authentication, gateway policy, proxying, audit creation, and the isolated TestApp nonce checks. The production bridge at port 8100 is never addressed by these commands.
 
-Known faults: a missing or hash-mismatched ZIP stops installation; an occupied port prevents readiness; missing local key/token files must be restored by rerunning the installer (existing secrets are preserved); GUI checks require an interactive `WinSta0\Default` desktop and an isolated TestApp; permission or approval errors must be resolved by the operator without bypassing the path guard. Secrets, audit logs, and `.p3-accept` are ignored by Git.
+The installer starts the host with the absolute Node executable path and polls `/health` for up to 20 seconds. Readiness requires `ok=true`, `ready=true`, and `version=2.1`; process presence alone is not sufficient. Host and gateway stdout/stderr plus `bridge-host.log` remain in the isolated root for diagnosis.
+
+Known faults: a missing or hash-mismatched ZIP stops installation; an occupied port or a host that exits before health is ready stops installation and leaves diagnostics; missing local key/token files must be restored by rerunning the installer (existing secrets are preserved); GUI checks require an interactive `WinSta0\Default` desktop and an isolated TestApp; permission or approval errors must be resolved by the operator without bypassing the path guard. Secrets, audit logs, and `.p3-accept` are ignored by Git.
+
+
