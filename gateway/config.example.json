@@ -1,0 +1,12 @@
+{
+  "auth": {"tokenEnv": "MUSE_GATEWAY_TOKEN"},
+  "bridge": {"baseUrl": "http://127.0.0.1:8100", "allowedHosts": ["127.0.0.1"]},
+  "policy": {
+    "default": "deny",
+    "rules": [
+      {"caller":"local-mcp","backend":"gui","host":"127.0.0.1","tool":"health","level":"read","effect":"allow"},
+      {"caller":"local-mcp","backend":"gui","host":"127.0.0.1","tool":"tools/list","level":"read","effect":"allow"}
+    ]
+  },
+  "audit": {"file": "gateway/audit/gateway.jsonl"}
+}

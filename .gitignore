@@ -21,3 +21,10 @@ dist/
 build/
 coverage/
 *.log
+
+# Gateway local runtime state (never commit secrets or audit records)
+gateway/.secrets/
+gateway/.selftest/
+gateway/audit/
+gateway/*.jsonl
+gateway/*.local.json

@@ -1,3 +1,12 @@
 # gateway
 
-统一接入 MCP 客户端、能力路由、授权门控与审计边界。当前为 P0 占位，不含业务实现。后续在 P2 完成最小网关与分级授权闭环。
+P2 可运行骨架：`server.js` 提供 HTTP JSON-RPC 和 `--stdio` 入口，执行调用方认证、
+目标白名单、四级策略、JSONL 审计和串行 GUI 桥代理。默认策略拒绝写入及以上级别。
+
+```powershell
+$env:MUSE_GATEWAY_TOKEN = 'set-locally'
+node gateway/server.js --config gateway/config.local.json --http 127.0.0.1:8787
+node gateway/selftest.mjs
+```
+
+设计基线见 `docs/GATEWAY_DESIGN.md`；密钥、审计和自测状态均被 `.gitignore` 排除。
