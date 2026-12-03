@@ -28,7 +28,8 @@ class Gateway {
   audit(e) {
     const event = {eventId:id(), timestamp:now(), requester:e.requester || 'unknown',
       target:e.target || {}, backend:e.backend || 'gui', tool:e.tool, level:e.level,
-      decision:e.decision, result:e.result || 'not-run', errorClass:e.errorClass || null};
+      decision:e.decision, result:e.result || 'not-run', errorClass:e.errorClass || null,
+      targetVerification:e.targetVerification || null};
     fs.appendFileSync(this.auditFile, JSON.stringify(event)+'\n'); return event;
   }
   authenticated(req) {
@@ -51,14 +52,9 @@ class Gateway {
     const rules = this.cfg.policy?.rules || [];
     const allowed = rules.some(r => this.matchRule(r, req.caller || 'local-mcp', tool, level, target));
     if (!allowed) return {ok:false, reason:'policy_denied', tool, level, target};
-    if (LEVELS[level] >= LEVELS.write) {
-      const c = req.params?.targetContext || req.targetContext;
-      if (!c || c.source !== 'bridge' || !c.processName || !c.pid || !c.title || !c.controlRefFresh) return {ok:false, reason:'target_context_missing_or_stale', tool, level, target};
-      if ((target.pid && String(target.pid)!==String(c.pid)) || (target.processName && target.processName!==c.processName) || (target.title && target.title!==c.title)) return {ok:false, reason:'target_context_mismatch', tool, level, target};
-    }
     return {ok:true, tool, level, target};
   }
-  async bridge(req, decision) {
+  async bridge(req, decision, signal) {
     if (decision.tool === 'health') {
       const u = new URL('/health', this.cfg.bridge.baseUrl);
       const r = await fetch(u); return JSON.parse(await r.text());
@@ -67,16 +63,92 @@ class Gateway {
     const body = {jsonrpc:'2.0', id:req.id || id(), method:decision.tool === 'tools/list' ? 'tools/list' : (req.method || 'tools/call'), params:req.params || {name:decision.tool, arguments:req.arguments||{}}};
     const headers = {'content-type':'application/json'};
     if (this.cfg.bridge.keyFile) headers['X-Bridge-Key'] = fs.readFileSync(path.resolve(this.root, this.cfg.bridge.keyFile), 'utf8').trim();
-    const r = await fetch(u, {method:'POST', headers, body:JSON.stringify(body)});
+    const r = await fetch(u, {method:'POST', headers, body:JSON.stringify(body), signal});
     const text = await r.text(); let out; try { out=JSON.parse(text); } catch { out={status:r.status, body:text}; }
     if (!r.ok) throw new Error(`bridge_http_${r.status}: ${text}`); return out;
+  }
+  async bridgeWithTimeout(req, decision, timeoutMs=5000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try { return await this.bridge(req, decision, controller.signal); }
+    finally { clearTimeout(timer); }
+  }
+  windowEntries(value, out=[]) {
+    if (!value) return out;
+    if (Array.isArray(value)) { for (const item of value) this.windowEntries(item, out); return out; }
+    if (typeof value !== 'object') return out;
+    for (const key of ['windows','items','entries']) if (Array.isArray(value[key])) this.windowEntries(value[key], out);
+    if (value.pid != null || value.processId != null || value.processName != null || value.process != null || value.title != null || value.name != null || value.handle != null || value.ref != null) out.push(value);
+    if (value.result && value.result !== value) this.windowEntries(value.result, out);
+    if (value.data && value.data !== value) this.windowEntries(value.data, out);
+    return out;
+  }
+  parseWindowText(text) {
+    const out=[]; for (const line of String(text||'').split(/\r?\n/)) {
+      const m=line.match(/-\s*(\S+):\s*"([^"]*)"\s*\(([^)]*)\)/);
+      if (m) out.push({handle:m[1], ref:m[1], title:m[2], processName:m[3]});
+    } return out;
+  }
+  extractWindows(response) {
+    const windows=this.windowEntries(response);
+    const content=response?.result?.content || response?.content;
+    for (const item of Array.isArray(content) ? content : []) {
+      if (item && typeof item.text === 'string') windows.push(...this.parseWindowText(item.text));
+    }
+    if (typeof content === 'string') windows.push(...this.parseWindowText(content));
+    return windows;
+  }
+  valueOf(w, names) {
+    for (const name of names) if (w[name] != null) return w[name];
+    return undefined;
+  }
+  async verifyWriteTarget(req, decision) {
+    const c=req.params?.targetContext || req.targetContext || {};
+    const args=req.params?.arguments || req.arguments || {};
+    const claims={};
+    for (const field of ['pid','processName','title']) {
+      if (decision.target[field] != null) claims[field]=decision.target[field];
+      if (c[field] != null) {
+        if (claims[field] != null && String(claims[field])!==String(c[field])) return {ok:false,reason:'target_verify_failed',verifiedTarget:null};
+        claims[field]=c[field];
+      }
+    }
+    if (claims.pid == null && claims.title == null) return {ok:false,reason:'target_context_missing_or_stale',verifiedTarget:null};
+    const requestedHandle=args.handle ?? decision.target.handle ?? c.handle;
+    try {
+      const list=await this.bridgeWithTimeout({id:req.id,method:'tools/call',params:{name:'windows_list_windows',arguments:{}}},{tool:'windows_list_windows'});
+      if (list?.error || list?.result?.isError) throw new Error('windows_list_windows_failed');
+      let windows=this.extractWindows(list);
+      const candidates=windows.filter(w => {
+        const pid=this.valueOf(w,['pid','processId']); const title=this.valueOf(w,['title','name']);
+        return (claims.pid != null && pid != null && String(pid)===String(claims.pid)) || (claims.title != null && title != null && String(title)===String(claims.title));
+      });
+      let hit=candidates.find(w => {
+        const pid=this.valueOf(w,['pid','processId']); const processName=this.valueOf(w,['processName','process']); const title=this.valueOf(w,['title','name']);
+        return (claims.pid == null || pid == null || String(pid)===String(claims.pid)) &&
+          (claims.processName == null || processName == null || String(processName)===String(claims.processName)) &&
+          (claims.title == null || title == null || String(title)===String(claims.title));
+      });
+      if (!hit && candidates.length) hit=candidates[0];
+      if (!hit) return {ok:false,reason:'target_verify_failed',verifiedTarget:{windows:candidates}};
+      const live={}; for (const field of ['pid','processName','title','handle','ref']) { const v=this.valueOf(hit,[field]); if (v!=null) live[field]=v; }
+      if (requestedHandle != null && String(requestedHandle)!==String(live.handle ?? live.ref)) return {ok:false,reason:'target_verify_failed',verifiedTarget:live};
+      for (const field of ['pid','processName','title']) if (claims[field] != null && live[field] != null && String(claims[field])!==String(live[field])) return {ok:false,reason:'target_verify_failed',verifiedTarget:live};
+      return {ok:true,verifiedTarget:live};
+    } catch (e) {
+      return {ok:false,reason:'target_verify_unavailable',verifiedTarget:{error:e.name==='AbortError'?'timeout':e.message}};
+    }
   }
   async handle(req) {
     const d = this.decide(req); const base={requester:req.caller||'local-mcp',target:d.target,backend:'gui',tool:d.tool,level:d.level};
     if (!d.ok) { const a=this.audit({...base,decision:'deny',result:'rejected',errorClass:d.reason}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32001,message:d.reason,data:{auditEventId:a.eventId}}}; }
-    const start=this.audit({...base,decision:'allow',result:'accepted'});
-    let result; try { this.busy=this.busy.then(()=>this.bridge(req,d)); result=await this.busy; this.audit({...base,decision:'allow',result:'success'}); return {jsonrpc:'2.0',id:req.id||null,result}; }
-    catch(e) { this.audit({...base,decision:'allow',result:'error',errorClass:'bridge_error'}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32002,message:e.message,data:{auditEventId:start.eventId}}}; }
+    if (LEVELS[d.level] >= LEVELS.write) {
+      const verification=await this.verifyWriteTarget(req,d); d.targetVerification=verification.verifiedTarget;
+      if (!verification.ok) { const a=this.audit({...base,decision:'deny',result:'rejected',errorClass:verification.reason,targetVerification:verification.verifiedTarget}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32001,message:verification.reason,data:{auditEventId:a.eventId}}}; }
+    }
+    const start=this.audit({...base,decision:'allow',result:'accepted',targetVerification:d.targetVerification});
+    let result; try { this.busy=this.busy.then(()=>this.bridge(req,d)); result=await this.busy; this.audit({...base,decision:'allow',result:'success',targetVerification:d.targetVerification}); return {jsonrpc:'2.0',id:req.id||null,result}; }
+    catch(e) { this.audit({...base,decision:'allow',result:'error',errorClass:'bridge_error',targetVerification:d.targetVerification}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32002,message:e.message,data:{auditEventId:start.eventId}}}; }
   }
 }
 
