@@ -1,6 +1,6 @@
 # P3 installer
 
-The installer provisions an isolated bridge and gateway. It requires Windows PowerShell 5.1, Python 3, Node.js, and the frozen P1 ZIP. The default ZIP location is the Drive handoff path; use `-BridgePackagePath` to provide another copy with the exact required SHA-256.
+The installer provisions an isolated bridge and gateway. It requires Windows PowerShell 5.1, Python 3, Node.js, and the frozen P1 ZIP. Without `-BridgePackagePath`, it checks the repository `packages` folder first, then the path in `MUSE_HANDS_BRIDGE_PACKAGE`; use `-BridgePackagePath` to provide another copy with the exact required SHA-256.
 
 ```powershell
 .\installer\install.ps1 -InstallRoot "$PWD\.p3-accept\install" -BridgePort 18110 -GatewayPort 18787

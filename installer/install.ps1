@@ -1,7 +1,16 @@
 [CmdletBinding()]param([Parameter(Mandatory=$true)][string]$InstallRoot,[int]$BridgePort=18110,[int]$GatewayPort=18787,[string]$BridgePackagePath)
 $ErrorActionPreference='Stop'; $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path; $root=[IO.Path]::GetFullPath($InstallRoot)
 if(-not $root.StartsWith($repo+'\.p3-accept\',[StringComparison]::OrdinalIgnoreCase)){throw 'InstallRoot must be under repository .p3-accept.'}
-if(-not $BridgePackagePath){$BridgePackagePath='D:\\muse-hands-packages\\FlaUI-MCP-win-x64-0.3.0-self-contained.zip'}
+if(-not $BridgePackagePath){
+  $repoPackagePath=Join-Path $repo 'packages\FlaUI-MCP-win-x64-0.3.0-self-contained.zip'
+  $envPackagePath=[Environment]::GetEnvironmentVariable('MUSE_HANDS_BRIDGE_PACKAGE')
+  if(Test-Path -LiteralPath $repoPackagePath -PathType Leaf){$BridgePackagePath=$repoPackagePath}
+  elseif($envPackagePath -and (Test-Path -LiteralPath $envPackagePath -PathType Leaf)){$BridgePackagePath=$envPackagePath}
+  else{
+    $envLocation=if($envPackagePath){$envPackagePath}else{'(未设置)'}
+    throw "Bridge package missing. Searched: $repoPackagePath; MUSE_HANDS_BRIDGE_PACKAGE=$envLocation. 请用 -BridgePackagePath 显式指定桥包路径。"
+  }
+}
 if(-not(Test-Path -LiteralPath $BridgePackagePath)){throw "Bridge package missing: $BridgePackagePath (expected frozen P1 source)."}
 $hash=(Get-FileHash -LiteralPath $BridgePackagePath -Algorithm SHA256).Hash.ToLower();if($hash -ne '87a17503c9de62a75f96e04a71b68b57d1fd30b314b9203e7028b706bb80c451'){throw "Bridge package SHA-256 mismatch: $hash"}
 New-Item -ItemType Directory -Force -Path $root,(Join-Path $root 'gateway'),(Join-Path $root 'gateway\\.secrets'),(Join-Path $root 'gateway\\audit')|Out-Null
