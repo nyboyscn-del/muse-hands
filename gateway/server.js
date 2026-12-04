@@ -4,6 +4,9 @@ const http = require('http');
 const crypto = require('crypto');
 
 const LEVELS = { read: 0, interact: 1, write: 2, 'high-risk': 3 };
+const BRIDGE_TIMEOUT_MS = 5000;
+const REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
+const REQUEST_READ_TIMEOUT_MS = 5000;
 const TOOL_LEVELS = {
   bridge_windows:'read', bridge_activate_window:'interact', bridge_find_elements:'read',
   bridge_open:'write', bridge_paste:'write', bridge_screenshot_compact:'read', bridge_click_xy:'write',
@@ -19,6 +22,14 @@ function id() { return crypto.randomUUID(); }
 function levelFor(tool) { return tool === 'health' || tool === 'tools/list' ? 'read' : TOOL_LEVELS[tool]; }
 function targetHost(cfg) { return new URL(cfg.bridge.baseUrl).hostname; }
 
+class GatewayError extends Error {
+  constructor(errorClass, message = errorClass) {
+    super(message);
+    this.name = 'GatewayError';
+    this.errorClass = errorClass;
+  }
+}
+
 class Gateway {
   constructor(cfg, root) {
     this.cfg = cfg; this.root = root; this.busy = Promise.resolve();
@@ -30,7 +41,13 @@ class Gateway {
       target:e.target || {}, backend:e.backend || 'gui', tool:e.tool, level:e.level,
       decision:e.decision, result:e.result || 'not-run', errorClass:e.errorClass || null,
       targetVerification:e.targetVerification || null};
-    fs.appendFileSync(this.auditFile, JSON.stringify(event)+'\n'); return event;
+    // Audit failure is observability-only: it must never change the request decision.
+    try { fs.appendFileSync(this.auditFile, JSON.stringify(event)+'\n'); }
+    catch (err) {
+      event.auditWriteFailed = true;
+      console.error(`audit_write_failed:${err.code || err.name || 'unknown'}`);
+    }
+    return event;
   }
   authenticated(req) {
     const expected = process.env[this.cfg.auth.tokenEnv || 'MUSE_GATEWAY_TOKEN'];
@@ -71,6 +88,14 @@ class Gateway {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try { return await this.bridge(req, decision, controller.signal); }
+    catch (e) {
+      if (e instanceof GatewayError) throw e;
+      if (e.name === 'AbortError') throw new GatewayError('bridge_timeout');
+      if (e.name === 'TypeError' || e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET' || e.code === 'ENOTFOUND') {
+        throw new GatewayError('bridge_unavailable');
+      }
+      throw new GatewayError('bridge_error');
+    }
     finally { clearTimeout(timer); }
   }
   windowEntries(value, out=[]) {
@@ -136,7 +161,7 @@ class Gateway {
       for (const field of ['pid','processName','title']) if (claims[field] != null && live[field] != null && String(claims[field])!==String(live[field])) return {ok:false,reason:'target_verify_failed',verifiedTarget:live};
       return {ok:true,verifiedTarget:live};
     } catch (e) {
-      return {ok:false,reason:'target_verify_unavailable',verifiedTarget:{error:e.name==='AbortError'?'timeout':e.message}};
+      return {ok:false,reason:'target_verify_unavailable',verifiedTarget:{error:e.errorClass || (e.name==='AbortError'?'timeout':e.message)}};
     }
   }
   async handle(req) {
@@ -147,17 +172,48 @@ class Gateway {
       if (!verification.ok) { const a=this.audit({...base,decision:'deny',result:'rejected',errorClass:verification.reason,targetVerification:verification.verifiedTarget}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32001,message:verification.reason,data:{auditEventId:a.eventId}}}; }
     }
     const start=this.audit({...base,decision:'allow',result:'accepted',targetVerification:d.targetVerification});
-    let result; try { this.busy=this.busy.then(()=>this.bridge(req,d)); result=await this.busy; this.audit({...base,decision:'allow',result:'success',targetVerification:d.targetVerification}); return {jsonrpc:'2.0',id:req.id||null,result}; }
-    catch(e) { this.audit({...base,decision:'allow',result:'error',errorClass:'bridge_error',targetVerification:d.targetVerification}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32002,message:e.message,data:{auditEventId:start.eventId}}}; }
+    const operation = this.busy.then(() => this.bridgeWithTimeout(req, d, BRIDGE_TIMEOUT_MS));
+    // Keep the queue tail resolved even when this operation fails; otherwise one
+    // rejected bridge call permanently rejects every later request.
+    this.busy = operation.catch(() => undefined);
+    let result; try { result=await operation; this.audit({...base,decision:'allow',result:'success',targetVerification:d.targetVerification}); return {jsonrpc:'2.0',id:req.id||null,result}; }
+    catch(e) {
+      const errorClass=e.errorClass || 'bridge_error';
+      const code={bridge_timeout:-32003,bridge_unavailable:-32004}[errorClass] || -32002;
+      this.audit({...base,decision:'allow',result:'error',errorClass,targetVerification:d.targetVerification});
+      return {jsonrpc:'2.0',id:req.id||null,error:{code,message:errorClass,data:{auditEventId:start.eventId}}};
+    }
   }
 }
 
 async function main() {
   const args=process.argv.slice(2); const ci=args.indexOf('--config'); const cfgFile=ci>=0?args[ci+1]:path.join(__dirname,'config.local.json');
   const cfg=loadConfig(cfgFile); const gw=new Gateway(cfg, path.resolve(__dirname,'..'));
-  const respond=(res,out)=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(out));};
-  const handle=async(req,res)=>{let raw=''; req.on('data',c=>raw+=c); req.on('end',async()=>{try {const body=JSON.parse(raw||'{}'); body.headers=req.headers; respond(res,await gw.handle(body));} catch(e){respond(res,{jsonrpc:'2.0',id:null,error:{code:-32700,message:e.message}});}});};
-  if (args.includes('--stdio')) { const rl=require('readline').createInterface({input:process.stdin}); for await (const line of rl) { try { console.log(JSON.stringify(await gw.handle(JSON.parse(line)))); } catch(e) { console.log(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32603,message:e.message}})); } } return; }
+  const respond=(res,out)=>{if (res.writableEnded) return; res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(out));};
+  const handle=async(req,res)=>{
+    let raw=''; let size=0; let settled=false;
+    const finish=(out)=>{if (settled) return; settled=true; respond(res,out);};
+    const timer=setTimeout(()=>{req.resume(); finish({jsonrpc:'2.0',id:null,error:{code:-32006,message:'request_timeout'}});},REQUEST_READ_TIMEOUT_MS);
+    req.on('data',c=>{
+      if (settled) return;
+      size += c.length;
+      if (size > REQUEST_BODY_LIMIT_BYTES) {
+        clearTimeout(timer); finish({jsonrpc:'2.0',id:null,error:{code:-32005,message:'request_too_large'}});
+        req.resume(); return;
+      }
+      raw += c;
+    });
+    req.on('error',()=>{clearTimeout(timer); finish({jsonrpc:'2.0',id:null,error:{code:-32603,message:'request_body_error'}});});
+    req.on('end',async()=>{
+      clearTimeout(timer); if (settled) return;
+      let body;
+      try { body=JSON.parse(raw||'{}'); }
+      catch { finish({jsonrpc:'2.0',id:null,error:{code:-32700,message:'parse error'}}); return; }
+      try { body.headers=req.headers; finish(await gw.handle(body)); }
+      catch (e) { console.error(`gateway_internal_error:${e.name || 'Error'}`); finish({jsonrpc:'2.0',id:body?.id ?? null,error:{code:-32603,message:'internal error'}}); }
+    });
+  };
+  if (args.includes('--stdio')) { const rl=require('readline').createInterface({input:process.stdin}); for await (const line of rl) { try { console.log(JSON.stringify(await gw.handle(JSON.parse(line)))); } catch(e) { console.error(`gateway_internal_error:${e.name || 'Error'}`); console.log(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32603,message:'internal error'}})); } } return; }
   const at=args.indexOf('--http'); const addr=at>=0?args[at+1]:'127.0.0.1:8787'; const [host,port]=addr.split(':');
   http.createServer((req,res)=>req.method==='POST'&&req.url==='/mcp'?handle(req,res):(res.writeHead(404),res.end())).listen(Number(port),host,()=>console.log(`gateway_listening=${host}:${port}`));
 }
