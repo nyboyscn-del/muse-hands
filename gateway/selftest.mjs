@@ -1,12 +1,12 @@
 import {spawn} from 'node:child_process';
 import {createServer, request} from 'node:http';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../', import.meta.url));
-const probeRoot=join(root,'.p3-accept','fix-c7-probe'); mkdirSync(probeRoot,{recursive:true});
-const dir=mkdtempSync(join(probeRoot,'selftest-'));
+const dir=mkdtempSync(join(tmpdir(),'muse-hands-selftest-'));
 const configFile=join(dir,'config.json'); const audit=join(dir,'selftest.jsonl');
 let bridgeServer; let gateway;
 let failures=0;
