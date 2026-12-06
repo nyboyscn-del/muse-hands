@@ -1,16 +1,16 @@
 # muse-hands
 
-通过 gateway 把文件/命令、桌面 GUI、浏览器三层能力安全接入 MCP 客户端，并用分级授权和审计约束高风险动作。
+当前通过 gateway 把桌面 GUI 桥能力接入 MCP 客户端，并用分级授权和审计约束高风险动作。文件/命令与浏览器 CDP 适配器仍处于设计预留状态。
 
 ## 架构总览
 
 ```text
-MCP clients (clients/) -> gateway/ -> 文件/命令层
-                              |----> 桌面 GUI 桥层 (bridge/)
-                              `----> 浏览器 CDP 层 (installer/ 配置与部署)
+MCP clients (clients/) -> gateway/ -> 桌面 GUI 桥层 (bridge/，已实现)
+                              |----> 文件/命令适配器（预留）
+                              `----> 浏览器 CDP 适配器（预留）
 ```
 
-`clients/` -> `gateway/` -> 三层能力适配器；`installer/` 负责隔离安装、自检和卸载，`docs/` 保存设计与验证资料。客户端永远不直连桥端口。
+`clients/` -> `gateway/` -> 已实现的 GUI 桥适配器；`installer/` 负责隔离安装、自检和卸载，`docs/` 保存设计与验证资料。客户端永远不直连桥端口。
 
 ## 快速开始
 
@@ -18,11 +18,11 @@ MCP clients (clients/) -> gateway/ -> 文件/命令层
 2. `powershell -File installer/selfcheck.ps1 -InstallRoot .p3-accept\<run>`
 3. 将 `clients/` 中对应示例导入客户端，并只通过隔离 gateway `/mcp` 接入。
 
-gateway 按 read / interact / write / high-risk 分级，并将允许、拒绝和结果写入 JSONL 审计；默认策略拒绝写入及以上级别。
+gateway 按 read / interact / write / high-risk 分级，并将允许、拒绝和结果写入 JSONL 审计；安装默认策略只放行 `health` 与 `tools/list`。
 
 ## 安全模型
 
-默认只读；写入、执行、GUI 操作和浏览器动作按风险分级授权。所有动作记录审计日志，敏感配置与本地凭据不进入公开仓库。
+安装默认策略只放行 `health` 与 `tools/list`；已实现的 GUI 动作按风险分级授权并记录审计日志，敏感配置与本地凭据不进入公开仓库。
 
 ## 红线与免责
 

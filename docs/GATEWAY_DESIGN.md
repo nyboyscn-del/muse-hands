@@ -2,13 +2,14 @@
 
 Status: design baseline for the frozen P1 GUI bridge. `CoreChangeAllowed=False`.
 The gateway is the only MCP-facing entry point; clients must not connect directly to
-the bridge at `127.0.0.1:8100`.
+the bridge. Port `127.0.0.1:8100` is the old production bridge address, not the
+isolated install default (18110 in the install example).
 
 ## Architecture and routing
 
 ```text
 MCP client -> gateway (auth, policy, target confirmation, audit, serialization)
-                 |-> GUI bridge adapter -> 127.0.0.1:8100 (implemented)
+                 |-> GUI bridge adapter -> configured bridge port (implemented)
                  |-> file/command adapter (reserved, not implemented)
                  `-> browser CDP adapter (reserved, not implemented)
 ```
@@ -17,7 +18,10 @@ The gateway calls one GUI core instance at a time. Every request is audited befo
 and after the decision. Unknown tools, unknown targets, missing authentication and
 missing target context are denied by default.
 
-### Frozen GUI capability route table
+### Historical frozen GUI capability route table
+
+The following 19-tool table records the old production bridge contract. The current
+isolated install exposes 12 `windows_*` tools through its gateway.
 
 | Tool | Backend | Level | Target type |
 |---|---|---|---|
@@ -41,8 +45,9 @@ missing target context are denied by default.
 | windows_close | GUI bridge | high-risk | process/window |
 | windows_batch | GUI bridge | high-risk | window/control |
 
-The names, parameters, return structures and error semantics are passed through;
-the gateway does not modify the frozen 19-tool bridge contract.
+The historical names, parameters, return structures and error semantics were passed
+through in the old production line. The current gateway exposes the 12 `windows_*`
+tools from the isolated bridge.
 
 ## Policy model
 
@@ -61,7 +66,7 @@ Example local policy (the shipped example is deny-by-default):
 ```json
 {
   "auth": {"tokenEnv": "MUSE_GATEWAY_TOKEN"},
-  "bridge": {"baseUrl": "http://127.0.0.1:8100", "allowedHosts": ["127.0.0.1"]},
+  "bridge": {"baseUrl": "http://127.0.0.1:18110", "allowedHosts": ["127.0.0.1"]},
   "policy": {
     "default": "deny",
     "rules": [{"caller":"local-mcp","backend":"gui","host":"127.0.0.1",
