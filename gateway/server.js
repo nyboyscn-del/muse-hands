@@ -150,7 +150,8 @@ class Gateway {
       }
     }
     if (claims.pid == null && claims.title == null) return {ok:false,reason:'target_context_missing_or_stale',verifiedTarget:null};
-    const requestedHandle=args.handle ?? decision.target.handle ?? c.handle;
+    const requestedHandles=[args.handle,decision.target.handle,c.handle].filter(v => v != null);
+    const requestedRefs=[args.ref,decision.target.ref,c.ref].filter(v => v != null);
     try {
       const list=await this.bridgeWithTimeout({id:req.id,method:'tools/call',params:{name:'windows_list_windows',arguments:{}}},{tool:'windows_list_windows'});
       if (list?.error || list?.result?.isError) throw new Error('windows_list_windows_failed');
@@ -159,17 +160,21 @@ class Gateway {
         const pid=this.valueOf(w,['pid','processId']); const title=this.valueOf(w,['title','name']);
         return (claims.pid != null && pid != null && String(pid)===String(claims.pid)) || (claims.title != null && title != null && String(title)===String(claims.title));
       });
-      let hit=candidates.find(w => {
+      const matches=candidates.filter(w => {
         const pid=this.valueOf(w,['pid','processId']); const processName=this.valueOf(w,['processName','process']); const title=this.valueOf(w,['title','name']);
-        return (claims.pid == null || pid == null || String(pid)===String(claims.pid)) &&
-          (claims.processName == null || processName == null || String(processName)===String(claims.processName)) &&
-          (claims.title == null || title == null || String(title)===String(claims.title));
+        return (claims.pid == null || (pid != null && String(pid)===String(claims.pid))) &&
+          (claims.processName == null || (processName != null && String(processName)===String(claims.processName))) &&
+          (claims.title == null || (title != null && String(title)===String(claims.title)));
       });
-      if (!hit && candidates.length) hit=candidates[0];
-      if (!hit) return {ok:false,reason:'target_verify_failed',verifiedTarget:{windows:candidates}};
+      const selected=requestedHandles.length === 0 && requestedRefs.length === 0 ? matches : matches.filter(w => {
+        const liveHandle=this.valueOf(w,['handle','ref']);
+        const liveRef=this.valueOf(w,['ref','handle']);
+        return requestedHandles.every(requested => liveHandle != null && String(liveHandle)===String(requested)) &&
+          requestedRefs.every(requested => liveRef != null && String(liveRef)===String(requested));
+      });
+      if (selected.length !== 1) return {ok:false,reason:'target_verify_failed',verifiedTarget:{windows:matches,ambiguous:selected.length>1}};
+      const hit=selected[0];
       const live={}; for (const field of ['pid','processName','title','handle','ref']) { const v=this.valueOf(hit,[field]); if (v!=null) live[field]=v; }
-      if (requestedHandle != null && String(requestedHandle)!==String(live.handle ?? live.ref)) return {ok:false,reason:'target_verify_failed',verifiedTarget:live};
-      for (const field of ['pid','processName','title']) if (claims[field] != null && live[field] != null && String(claims[field])!==String(live[field])) return {ok:false,reason:'target_verify_failed',verifiedTarget:live};
       return {ok:true,verifiedTarget:live};
     } catch (e) {
       return {ok:false,reason:'target_verify_unavailable',verifiedTarget:{error:e.errorClass || (e.name==='AbortError'?'timeout':e.message)}};
@@ -183,7 +188,19 @@ class Gateway {
       if (!verification.ok) { const a=this.audit({...base,decision:'deny',result:'rejected',errorClass:verification.reason,targetVerification:verification.verifiedTarget}); return {jsonrpc:'2.0',id:req.id||null,error:{code:-32001,message:verification.reason,data:{auditEventId:a.eventId}}}; }
     }
     const start=this.audit({...base,decision:'allow',result:'accepted',targetVerification:d.targetVerification});
-    const operation = this.busy.then(() => this.bridgeWithTimeout(req, d, BRIDGE_TIMEOUT_MS));
+    let forwarded=req;
+    if (d.targetVerification) {
+      const args=req.params?.arguments || req.arguments || {};
+      const bound={...args};
+      for (const field of ['handle','ref']) {
+        if (Object.prototype.hasOwnProperty.call(bound,field)) {
+          const live=d.targetVerification[field] ?? d.targetVerification.handle ?? d.targetVerification.ref;
+          if (live != null) bound[field]=live;
+        }
+      }
+      forwarded={...req,params:{...(req.params || {name:d.tool}),arguments:bound}};
+    }
+    const operation = this.busy.then(() => this.bridgeWithTimeout(forwarded, d, BRIDGE_TIMEOUT_MS));
     // Keep the queue tail resolved even when this operation fails; otherwise one
     // rejected bridge call permanently rejects every later request.
     this.busy = operation.catch(() => undefined);
